@@ -1,1 +1,467 @@
+using System.Collections;
+using System.Collections.Generic; 
+using UnityEngine;
 
+public class GrowthGeneration : MonoBehaviour
+{
+    [Header("Gen type 1")]
+    public float G1_GrowthLimit = 3f;
+    public float G1_MaxAngle = 90f;
+    int G1_TotalSpawned = 0;
+    public float[] G1_BranchNumRand = { 10, 50, 80 };
+
+    [Header("Gen type 2")]
+    [SerializeField] GameObject SubBranch;
+    public float G2_StageWait = 2f;
+    public float G2_SubStickLimit = 2f;
+    public float G2_StickStageLimit = 5f;
+    public float G2_TrunkStageLimit = 7f;
+    public float[] G2_RandTrunkBranching = { 70, 95 };
+    public float[] G2_RandStickBranching = { 20, 80 };
+    public float G2_RandBranch = 40;
+    public float G2_subBranchRandA = 10;
+
+    [Header("Gen type 4")]
+    public float[] G4_BranchingNumRand = { 60, 90 };
+    public float G4_TrunkLength = 6;
+    public float G4_TrunkAngle = 30;
+    public float G4_GrowthUpdateNum = 5;
+    public float G4_GrowthTotalTime = 1;
+    float G4_GrowthTime;
+
+    Dictionary<int, List<MeshFilter>> logsByStage = new Dictionary<int, List<MeshFilter>>();
+
+    public int stagesPerGroup = 4;
+    public float weldRange = 0.05f;        // pass 1: inside each group
+    public float maxRange = 0.5f;    // range for the earliest group
+    public float minRange = 0.05f;   // range for the latest group
+    float minMaxRange;               // calculated, not set by hand
+    public float finalWeldRange = 0.05f;
+
+    [Header("Branch")]
+    [SerializeField] GameObject Branch;
+    const int MaxBranches = 50000;
+    public float FirstBranchScale = 1f;
+    public List<GameObject> GrowthPoints;
+    public float RandScale = 0.9f;
+
+    [Header("Generation")]
+
+
+
+    void Start()
+    {
+        G3_GrowthWaitTime = G3_GrowthTime / G3_GrowthUpdateNum;
+        G4_GrowthTime = G4_GrowthTotalTime / G4_GrowthUpdateNum;
+
+        GetComponent<MeshRenderer>().enabled = false;
+        if (GrowthType == 1) Gen1GrowTree(); if (GrowthType == 2) Gen2GrowTree(); if (GrowthType == 3) StartCoroutine(Gen3GrowTree()); if (GrowthType == 4) StartCoroutine(Gen4GrowTree());
+    }
+
+    void Gen1GrowTree()
+    {
+        var current = new List<GameObject> { gameObject };
+
+        for (int stage = 0; stage < G1_GrowthLimit; stage++)   // one pass per stage
+        {
+            var next = new List<GameObject>();               // branches spawned this stage
+            Debug.Log("\n stage " + stage + " \n Growth: " + G1_GrowthLimit);
+
+            foreach (GameObject parent in current)           // each branch from the last stage
+            {
+                Transform end = parent.transform.Find("EndPoint");
+                if (end == null) continue;
+
+                int count = G1_RollCount();                     // 0-3 children
+                if (count > 0) GrowthPoints.Remove(end.gameObject);   // endpoint is now used
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (G1_TotalSpawned >= MaxBranches) return;
+
+                    Quaternion rot = parent.transform.rotation * Quaternion.Euler(RandA(), RandA(), RandA());
+                    GameObject child = Instantiate(Branch, end.position, rot);
+
+                    float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * RandS();
+                    float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                    child.transform.localScale = new Vector3(scale, OS, scale);
+
+                    Transform childEnd = child.transform.Find("EndPoint");
+                    if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                    G1_TotalSpawned++;
+                    next.Add(child);
+                }
+            }
+
+            current = next;
+        }
+        FruitGen();
+        CombineBranches();
+    }
+
+    int G1_RollCount()
+    {
+        float roll = Random.Range(0f, 100f);
+        if (roll < G1_BranchNumRand[0]) return 0;
+        if (roll < G1_BranchNumRand[1]) return 1;
+        if (roll < G1_BranchNumRand[2]) return 2;
+        return 3;
+    }
+
+    float RandA() => Random.Range(-G1_MaxAngle, G1_MaxAngle);
+    float RandS() => Random.Range(0.8f, 0.975f);   // each branch is 60-90% of its parent
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    void Gen2GrowTree()
+    {
+        var current = new List<GameObject> { gameObject };
+
+        for (int stage = 0; stage < G2_TrunkStageLimit; stage++)
+        {
+            var next = new List<GameObject>();
+            foreach (GameObject parent in current)
+            {
+                Transform end = parent.transform.Find("EndPoint");
+                if (end == null) continue;
+                int count = G2_RollCountTrunk();
+                for (int i = 0; i < count; i++)
+                {
+                    Quaternion rot = parent.transform.rotation * Quaternion.Euler(G2RandA(), G2RandA(), G2RandA());
+                    GameObject child = Instantiate(Branch, end.position, rot);
+
+                    float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * G2RandS();
+                    float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                    child.transform.localScale = new Vector3(scale, OS, scale);
+
+                    Transform childEnd = child.transform.Find("EndPoint");
+                    if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                    G1_TotalSpawned++;
+                    next.Add(child);
+                }
+
+
+
+
+
+                if (PercentageComp(G2_RandBranch) && stage > G2_StageWait)
+                {
+                    var stickCurrent = new List<GameObject> { gameObject };
+                    var stickNext = new List<GameObject>();
+                    Transform stickEnd = parent.transform.Find("EndPoint");
+                    int stickCount = G2_RollCountStick();
+                    for (int i = 0; i < count; i++)
+                    {
+                        Quaternion rot = parent.transform.rotation * Quaternion.Euler(G2RandA(), G2RandA180(), G2RandAV());
+                        GameObject child = Instantiate(SubBranch, stickEnd.position, rot);
+
+                        float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * G2RandS();
+                        float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                        child.transform.localScale = new Vector3(scale, OS, scale);
+
+                        Transform childEnd = child.transform.Find("EndPoint");
+                        if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                        G1_TotalSpawned++;
+                        stickNext.Add(child);
+                    }
+                    stickCurrent = stickNext;
+
+                    for (int stickStage = 0; stickStage < G2_StickStageLimit; stickStage++)
+                    {
+                        foreach (GameObject stickParent in stickCurrent)
+                        {
+                            stickNext = new List<GameObject>();
+                            stickEnd = stickParent.transform.Find("EndPoint");
+                            if (end == null) continue;
+                            stickCount = G2_RollCountStick();
+                            for (int i = 0; i < count; i++)
+                            {
+                                Quaternion rot = stickParent.transform.rotation * Quaternion.Euler(G2RandA(), G2RandA(), G2RandA());
+                                GameObject child = Instantiate(SubBranch, stickEnd.position, rot);
+
+                                float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * G2RandS();
+                                float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                                child.transform.localScale = new Vector3(scale, OS, scale);
+
+                                Transform childEnd = child.transform.Find("EndPoint");
+                                if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                                G1_TotalSpawned++;
+                                stickNext.Add(child);
+                            }
+                            stickCurrent = stickNext;
+                        }
+
+
+
+
+
+
+
+
+                    }
+                }
+
+            }
+            current = next;
+        }
+        FruitGen();
+        CombineBranches();
+    }
+
+
+    int G2_RollCountTrunk()
+    {
+        float roll = Random.Range(0f, 100f);
+        if (roll < G2_RandTrunkBranching[0]) return 1;
+        if (roll < G2_RandTrunkBranching[1]) return 2;
+        return 3;
+    }
+
+    int G2_RollCountStick()
+    {
+        float roll = Random.Range(0f, 100f);
+        if (roll < G2_RandStickBranching[0]) return 0;
+        if (roll < G2_RandStickBranching[1]) return 1;
+        return 2;
+    }
+
+    bool PercentageComp(float A)
+    {
+        if ((Random.Range(0, 100)) < A) return true; else return false;
+    }
+
+    float Rand(float a) => Random.Range(-a, a);
+    float G2RandA() => Random.Range(-G1_MaxAngle, G1_MaxAngle);
+    float G2RandA180() => Random.Range(0, 360);
+    float G2RandAV() => 30 + (Random.Range(-G2_subBranchRandA, G2_subBranchRandA));
+    float G2RandS() => Random.Range(0.8f, 0.975f);   // each branch is 60-90% of its parent
+
+
+
+
+
+
+
+
+    IEnumerator Gen3GrowTree()
+    {
+        var current = new List<GameObject> { gameObject };
+
+        for (int stage = 0; stage < G2_TrunkStageLimit; stage++)
+        {
+            var next = new List<GameObject>();
+            foreach (GameObject parent in current)
+            {
+                Transform end = parent.transform.Find("EndPoint");
+                if (end == null) continue;
+                int count = G2_RollCountTrunk();
+                for (int i = 0; i < count; i++)
+                {
+                    Quaternion rot = parent.transform.rotation * Quaternion.Euler(G2RandA(), G2RandA(), G2RandA());
+                    GameObject child = Instantiate(Branch, end.position, rot);
+
+                    float Rand = G2RandS();
+                    float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * Rand;
+                    float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                    child.transform.localScale = new Vector3(scale, OS, scale);
+                    Transform childEnd = child.transform.Find("EndPoint");
+
+                    // (OS/GrowthTime)*(GrowthWaitTime*i)
+                    Transform Log = child.transform.Find("LogBranch");
+                    for (int x = 0; x < G3_GrowthUpdateNum; x++)
+                    {
+                        Log.transform.localScale = new Vector3(0.3f, 1f / (G3_GrowthUpdateNum / (x + 1)), 0.3f);
+                        Log.transform.localPosition = new Vector3(0f, 0.5f / (G3_GrowthUpdateNum / (x + 1)), 0f);
+                        yield return new WaitForSeconds(G3_GrowthWaitTime);
+                    }
+
+
+                    if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                    G1_TotalSpawned++;
+                    next.Add(child);
+                }
+
+                //  
+
+
+
+                if (PercentageComp(G2_RandBranch) && stage > G2_StageWait)
+                {
+                    var stickCurrent = new List<GameObject> { gameObject };
+                    var stickNext = new List<GameObject>();
+                    Transform stickEnd = parent.transform.Find("EndPoint");
+                    int stickCount = G2_RollCountStick();
+                    for (int i = 0; i < count; i++)
+                    {
+                        Quaternion rot = parent.transform.rotation * Quaternion.Euler(G2RandA(), G2RandA180(), G2RandAV());
+                        GameObject child = Instantiate(SubBranch, stickEnd.position, rot);
+
+                        float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * G2RandS();
+                        float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                        child.transform.localScale = new Vector3(scale, OS, scale);
+
+                        Transform childEnd = child.transform.Find("EndPoint");
+                        if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                        G1_TotalSpawned++;
+                        stickNext.Add(child);
+                    }
+                    stickCurrent = stickNext;
+
+                    for (int stickStage = 0; stickStage < G2_StickStageLimit; stickStage++)
+                    {
+                        foreach (GameObject stickParent in stickCurrent)
+                        {
+                            stickNext = new List<GameObject>();
+                            stickEnd = stickParent.transform.Find("EndPoint");
+                            if (end == null) continue;
+                            stickCount = G2_RollCountStick();
+                            for (int i = 0; i < count; i++)
+                            {
+                                Quaternion rot = stickParent.transform.rotation * Quaternion.Euler(G2RandA(), G2RandA(), G2RandA());
+                                GameObject child = Instantiate(SubBranch, stickEnd.position, rot);
+
+                                float Rand = G2RandS();
+                                float scale = (stage == 0) ? FirstBranchScale : parent.transform.localScale.x * Rand;
+                                float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+                                child.transform.localScale = new Vector3(scale, OS, scale);
+
+                                Transform Log = child.transform.Find("LogBranch");
+                                for (int x = 0; x < G3_GrowthUpdateNum; x++)
+                                {
+                                    Log.transform.localScale = new Vector3(0.1f, 1f / (G3_GrowthUpdateNum / (x + 1)), 0.1f);
+                                    Log.transform.localPosition = new Vector3(0f, 0.5f / (G3_GrowthUpdateNum / (x + 1)), 0f);
+                                }
+
+                                Transform childEnd = child.transform.Find("EndPoint");
+                                if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+                                G1_TotalSpawned++;
+                                stickNext.Add(child);
+                            }
+                            stickCurrent = stickNext;
+                        }
+
+
+
+
+
+
+
+
+                    }
+                }
+
+            }
+            current = next;
+        }
+        FruitGen();
+        CombineBranches();
+    }
+
+
+
+
+    List<bool> G4Done;
+    List<GameObject> G4next;
+    int G4Stage = 0;
+    int G4Running;
+
+    IEnumerator Gen4GrowTree()
+    {
+        var current = new List<GameObject> { gameObject };
+
+        for (int x = 0; x < G4_TrunkLength; x++)
+        {
+            G4next = new List<GameObject>();
+
+            foreach (GameObject G4Parent in current)
+            {
+                int randBranching = G4RandBranch();
+                for (int i = 0; i < randBranching; i++)
+                {
+                    G4Running++;
+                    StartCoroutine(G4GrowTrunk(G4Parent, x));
+                }
+            }
+
+            while (G4Running > 0) yield return null;   // wait for all trunks
+            G4Stage++;
+            Debug.Log("Layer " + x + " done, G4next count: " + G4next.Count);
+            current = G4next;
+        }
+        FruitGen();
+        CombineBranches();
+    }
+
+    IEnumerator G4GrowTrunk(GameObject Parent, int stage)
+    {
+        Quaternion rot = Parent.transform.rotation * Quaternion.Euler(G4RandA(), G4RandA(), G4RandA());
+        Transform End = Parent.transform.Find("EndPoint").transform;
+        GameObject child = Instantiate(Branch, End.position, rot);
+
+        float scale = (G4Stage == 0) ? FirstBranchScale : Parent.transform.localScale.x * G2RandS();
+        float OS = scale * Random.Range((1 - RandScale), (1 + RandScale));
+        child.transform.localScale = new Vector3(scale, OS, scale);
+
+        Transform Log = child.transform.Find("LogBranch");
+        if (!logsByStage.ContainsKey(stage)) logsByStage[stage] = new List<MeshFilter>();
+        logsByStage[stage].Add(Log.GetComponent<MeshFilter>());
+
+        for (int i = 0; i < G4_GrowthUpdateNum; i++)
+        {
+            Log.transform.localScale = new Vector3(0.3f, 1f / (G4_GrowthUpdateNum / (i + 1)), 0.3f);
+            Log.transform.localPosition = new Vector3(0f, 0.5f / (G4_GrowthUpdateNum / (i + 1)), 0f);
+            yield return new WaitForSeconds(G4_GrowthTime);
+        }
+        
+        
+        Transform childEnd = child.transform.Find("EndPoint");
+        if (childEnd != null) GrowthPoints.Add(childEnd.gameObject);
+
+        G4next.Add(child);
+        G4Running--;
+
+    }
+
+
+    int G4RandBranch()
+    {
+        float rand = Random.Range(0, 100);
+        if (rand > G4_BranchingNumRand[0]) return 2; if (rand > G4_BranchingNumRand[1]) return 3; else return 1;
+
+    }
+
+    bool G4AllDone()
+    {
+        int Num = 0;
+        foreach (bool current in G4Done)
+        {
+            if (current == true) Num++;
+        }
+        if (Num == G4Done.Count) return true; else return false;
+    }
+
+    float G4RandA() => Random.Range(-G4_TrunkAngle, G4_TrunkAngle);  
+}
